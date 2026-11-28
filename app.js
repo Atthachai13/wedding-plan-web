@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 import { getAuth, signInAnonymously, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
-import { getFirestore, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc }
+import { getFirestore, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch }
   from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 import { firebaseConfig, ACCESS_CODE } from "./firebase-config.js";
 
@@ -405,6 +405,7 @@ document.addEventListener("click", (e) => {
     if (g) put("guests", g.id, { rsvp: RSVP[(RSVP.indexOf(g.rsvp || "รอตอบ") + 1) % 3] }); return; }
   if (t.dataset.grp) { guestGroup = t.dataset.grp; renderGuests(); return; }
   if (t.dataset.export) { exportCsv(t.dataset.export); return; }
+  if (t.dataset.import) { const fi = $("importFile"); fi.dataset.kind = t.dataset.import; fi.value = ""; fi.click(); return; }
   if (t.classList.contains("tab")) { selectTab(t.id); return; }
   if (t.parentElement?.id === "taskFilter") {
     taskFilter = t.dataset.f;
@@ -499,6 +500,93 @@ dlg.addEventListener("close", () => {
     target: n($("f-target").value)
   };
   saveCfg();
+});
+
+/* ---------- นำเข้า Excel / CSV ---------- */
+const XLSX_URL = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
+let xlsxP;
+const loadXLSX = () => window.XLSX ? Promise.resolve(window.XLSX) : (xlsxP ||= new Promise((res, rej) => {
+  const s = document.createElement("script"); s.src = XLSX_URL;
+  s.onload = () => res(window.XLSX); s.onerror = () => { xlsxP = null; rej(new Error("load")); };
+  document.head.appendChild(s);
+}));
+const str = (v) => String(v ?? "").trim();
+const num = (v) => n(String(v ?? "").replace(/,/g, ""));
+const IMPORT_INFO = {
+  tasks:  { label: "เช็คลิสต์",  need: "รายการ", heads: "ช่วงเวลา, หมวด, รายการ, รายละเอียด, สถานะ" },
+  guests: { label: "รายชื่อแขก", need: "ชื่อ",   heads: "ชื่อ, ฝ่าย, กลุ่ม, ที่นั่ง, โต๊ะ, ตอบรับ, ซอง" },
+  costs:  { label: "ค่าใช้จ่าย", need: "รายการ", heads: "หมวด, รายการ, ผู้ให้บริการ, ประมาณการ, มัดจำแล้ว, จ่ายจริง, บาสจ่าย, ตาลจ่าย" }
+};
+function buildImport(kind, rows) {
+  const out = []; let skipped = 0;
+  if (kind === "tasks") {
+    const ph = {}; let maxPO = 0;
+    tasks.forEach(t => { maxPO = Math.max(maxPO, n(t.phaseOrder));
+      if (!t.phase) return;
+      const p = ph[t.phase] ||= { po: n(t.phaseOrder), when: t.when || "", mx: 0 };
+      p.mx = Math.max(p.mx, n(t.order)); });
+    for (const r of rows) {
+      const title = str(r["รายการ"]); if (!title) { skipped++; continue; }
+      const phase = str(r["หมวด"]) || "อื่น ๆ";
+      const p = ph[phase] ||= { po: ++maxPO, when: "", mx: 0 };
+      p.mx++;
+      const st = str(r["สถานะ"]).toLowerCase();
+      out.push({ phase, when: str(r["ช่วงเวลา"]) || p.when, phaseOrder: p.po, order: p.mx, title, detail: str(r["รายละเอียด"]),
+        done: st.startsWith("เสร็จ") || ["done", "true", "yes", "y", "1", "✓"].includes(st) });
+    }
+  } else if (kind === "guests") {
+    for (const r of rows) {
+      const name = str(r["ชื่อ"]); if (!name) { skipped++; continue; }
+      const side = str(r["ฝ่าย"]), rsvp = str(r["ตอบรับ"]);
+      out.push({ name, side: ["เจ้าบ่าว", "เจ้าสาว"].includes(side) ? side : "เจ้าบ่าว", group: str(r["กลุ่ม"]),
+        seats: str(r["ที่นั่ง"]) === "" ? 1 : num(r["ที่นั่ง"]), table: str(r["โต๊ะ"]),
+        rsvp: RSVP.includes(rsvp) ? rsvp : "รอตอบ", gift: num(r["ซอง"]) });
+    }
+  } else {
+    let mx = 0; costs.forEach(c => mx = Math.max(mx, n(c.order)));
+    for (const r of rows) {
+      const item = str(r["รายการ"]); if (!item) { skipped++; continue; }
+      out.push({ category: str(r["หมวด"]) || "อื่น ๆ", item, vendor: str(r["ผู้ให้บริการ"]),
+        estimate: num(r["ประมาณการ"]), deposit: num(r["มัดจำแล้ว"]), actual: num(r["จ่ายจริง"]),
+        basPaid: num(r["บาสจ่าย"]), talPaid: num(r["ตาลจ่าย"]), order: ++mx });
+    }
+  }
+  return { out, skipped };
+}
+async function importFile(file, kind) {
+  const info = IMPORT_INFO[kind];
+  let rows;
+  try {
+    toast("กำลังอ่านไฟล์…");
+    const X = await loadXLSX();
+    const wb = /\.csv$/i.test(file.name)
+      ? X.read(await file.text(), { type: "string" })
+      : X.read(await file.arrayBuffer(), { type: "array" });
+    rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "", raw: true })
+      .map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [String(k).trim(), v])));
+  } catch (e) { toast("อ่านไฟล์ไม่สำเร็จ (ต้องเป็น .xlsx / .xls / .csv และต่ออินเทอร์เน็ตอยู่)"); return; }
+  if (!rows.length || !(info.need in rows[0])) {
+    alert("ไม่พบหัวคอลัมน์ “" + info.need + "” ในแถวแรกของไฟล์\n\nหัวคอลัมน์ที่รองรับ (ชื่อเหมือนไฟล์ CSV ที่ดาวน์โหลด):\n" + info.heads);
+    return;
+  }
+  const { out, skipped } = buildImport(kind, rows);
+  if (!out.length) { toast("ไม่พบรายการที่นำเข้าได้ในไฟล์"); return; }
+  if (!confirm("นำเข้า" + info.label + " " + out.length + " รายการ" + (skipped ? " (ข้ามแถวว่าง " + skipped + ")" : "") +
+    "\nจะเพิ่มต่อท้ายข้อมูลเดิม ไม่ลบหรือเขียนทับของเดิม\n\nดำเนินการต่อ?")) return;
+  const items = out.map(d => ({ id: uid(), d }));
+  arr(kind).push(...items.map(({ id, d }) => ({ id, ...d })));
+  renderAll();
+  try {
+    for (let i = 0; i < items.length; i += 400) {
+      const b = writeBatch(db);
+      items.slice(i, i + 400).forEach(({ id, d }) => b.set(one(kind, id), d));
+      await b.commit();
+    }
+    toast("นำเข้า" + info.label + " " + items.length + " รายการแล้ว");
+  } catch (e) { toast("บันทึกไม่สำเร็จ: " + (e.code || e.message)); }
+}
+$("importFile")?.addEventListener("change", (e) => {
+  const f = e.target.files[0]; if (f) importFile(f, e.target.dataset.kind);
 });
 
 /* ---------- CSV ---------- */
