@@ -310,10 +310,11 @@ dialog::backdrop{background:rgba(10,18,15,.5)}
     <div class="tablewrap">
       <table id="guestTable">
         <thead><tr>
-          <th class="sortable" data-sort="name" style="width:26%">ชื่อ<span class="arw">↕</span></th>
+          <th class="sortable" data-sort="name" style="width:22%">ชื่อ<span class="arw">↕</span></th>
           <th class="sortable" data-sort="side" style="width:11%">ฝ่าย<span class="arw">↕</span></th>
-          <th class="sortable" data-sort="group" style="width:20%">กลุ่ม<span class="arw">↕</span></th>
+          <th class="sortable" data-sort="group" style="width:17%">กลุ่ม<span class="arw">↕</span></th>
           <th class="r sortable" data-sort="seats" style="width:9%">ที่นั่ง<span class="arw">↕</span></th>
+          <th class="sortable" data-sort="table" style="width:9%">โต๊ะ<span class="arw">↕</span></th>
           <th class="sortable" data-sort="rsvp" style="width:13%">ตอบรับ<span class="arw">↕</span></th>
           <th class="r sortable" data-sort="gift" style="width:13%">ซอง<span class="arw">↕</span></th>
           <th style="width:6%"></th>
@@ -321,7 +322,7 @@ dialog::backdrop{background:rgba(10,18,15,.5)}
         <tbody id="guestBody"></tbody>
         <tfoot><tr>
           <td colspan="3">แสดง <span id="g-shown" class="num"></span> / ทั้งหมด <span id="g-count" class="num"></span> รายชื่อ</td>
-          <td class="r num" id="g-seats"></td><td id="g-rsvp" style="font-weight:500;font-size:12.5px"></td>
+          <td class="r num" id="g-seats"></td><td></td><td id="g-rsvp" style="font-weight:500;font-size:12.5px"></td>
           <td class="r num" id="g-gift"></td><td></td>
         </tr></tfoot>
       </table>
@@ -375,6 +376,6 @@ dialog::backdrop{background:rgba(10,18,15,.5)}
 </form></dialog>
 
 <div id="toast" role="status"></div>
-<script type="module" src="./app.js?v=7"></script>
+<script type="module" src="./app.js?v=8"></script>
 </body>
 </html>
