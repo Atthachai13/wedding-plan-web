@@ -293,7 +293,7 @@ function renderGuests() {
   const q = guestQuery.trim().toLowerCase();
   const list = guests.filter(g =>
     (guestGroup === "__all" || (guestGroup === "__dup" ? dup.ids.has(g.id) : g.group === guestGroup)) &&
-    (!q || (g.name || "").toLowerCase().includes(q) || (g.group || "").toLowerCase().includes(q)));
+    (!q || (g.name || "").toLowerCase().includes(q) || (g.group || "").toLowerCase().includes(q) || String(g.table || "").toLowerCase().includes(q)));
   const shown = sortRows(list, guestSort);
   paintHeaders("guestTable", guestSort);
 
@@ -305,10 +305,11 @@ function renderGuests() {
       ${["เจ้าบ่าว","เจ้าสาว"].map(s => `<option${g.side === s ? " selected" : ""}>${s}</option>`).join("")}</select></td>
     <td><input class="cell" id="gg-${g.id}" data-f="guests:${g.id}:group" value="${esc(g.group)}" placeholder="กลุ่ม"></td>
     <td class="r"><input class="cell r num" id="gt-${g.id}" type="number" min="0" data-f="guests:${g.id}:seats#" value="${n(g.seats)}"></td>
+    <td><input class="cell" id="gb-${g.id}" data-f="guests:${g.id}:table" value="${esc(g.table)}" placeholder="โต๊ะ" maxlength="12" autocomplete="off"></td>
     <td><button class="rsvp" data-rsvp="${g.id}" data-v="${esc(g.rsvp || "รอตอบ")}">${esc(g.rsvp || "รอตอบ")}</button></td>
     <td class="r"><input class="cell r num" id="gf-${g.id}" type="number" min="0" step="100" data-f="guests:${g.id}:gift#" value="${n(g.gift)}"></td>
     <td><button class="del" data-del="guests:${g.id}" aria-label="ลบรายชื่อ">&times;</button></td></tr>`).join("")
-    : `<tr><td colspan="7"><div class="empty">${ready ? "ไม่พบรายชื่อในมุมมองนี้" : '<span class="spin"></span>กำลังโหลด…'}</div></div></td></tr>`;
+    : `<tr><td colspan="8"><div class="empty">${ready ? "ไม่พบรายชื่อในมุมมองนี้" : '<span class="spin"></span>กำลังโหลด…'}</div></div></td></tr>`;
 
   let seats = 0, gift = 0, yes = 0, no = 0, wait = 0;
   guests.forEach(g => { seats += n(g.seats); gift += n(g.gift);
@@ -411,7 +412,7 @@ document.addEventListener("click", (e) => {
     renderTasks(); return;
   }
   if (t.id === "addGuest") {
-    const id = create("guests", { name:"", side:"เจ้าบ่าว", group: guestGroup === "__all" ? "" : guestGroup, seats:1, rsvp:"รอตอบ", gift:0 });
+    const id = create("guests", { name:"", side:"เจ้าบ่าว", group: guestGroup === "__all" ? "" : guestGroup, seats:1, table:"", rsvp:"รอตอบ", gift:0 });
     $("gn-" + id)?.focus(); return;
   }
   if (t.id === "addCost") {
@@ -511,8 +512,8 @@ function exportCsv(kind) {
         .map(t => [t.when || "", t.phase || "", t.title || "", t.detail || "", t.done ? "เสร็จแล้ว" : "ยังไม่เสร็จ"]));
   } else if (kind === "guests") {
     name = "guests.csv";
-    rows = [["ชื่อ","ฝ่าย","กลุ่ม","ที่นั่ง","ตอบรับ","ซอง"]].concat(
-      guests.map(g => [g.name || "", g.side || "", g.group || "", n(g.seats), g.rsvp || "รอตอบ", n(g.gift)]));
+    rows = [["ชื่อ","ฝ่าย","กลุ่ม","ที่นั่ง","โต๊ะ","ตอบรับ","ซอง"]].concat(
+      guests.map(g => [g.name || "", g.side || "", g.group || "", n(g.seats), g.table || "", g.rsvp || "รอตอบ", n(g.gift)]));
   } else {
     name = "budget.csv";
     rows = [["หมวด","รายการ","ผู้ให้บริการ","ประมาณการ","มัดจำแล้ว","จ่ายจริง","บาสจ่าย","ตาลจ่าย"]].concat(
