@@ -525,21 +525,16 @@ const rowKey = (kind, d) => kind === "tasks" ? KN(d.phase) + "|" + KN(d.title)
 const mainOf = (kind, d) => kind === "tasks" ? d.title : kind === "guests" ? d.name : d.item;
 function buildImport(kind, rows) {
   const out = []; let skipped = 0;
-  const keyOf = (d) => rowKey(kind, d);
-  const have = new Set(arr(kind).map(keyOf));
   if (kind === "tasks") {
-    const ph = {}; let maxPO = 0;
-    tasks.forEach(t => { maxPO = Math.max(maxPO, n(t.phaseOrder));
-      if (!t.phase) return;
-      const p = ph[t.phase] ||= { po: n(t.phaseOrder), when: t.when || "", mx: 0 };
-      p.mx = Math.max(p.mx, n(t.order)); });
+    const ph = {}; let po = 0;
     for (const r of rows) {
       const title = str(r["รายการ"]); if (!title) { skipped++; continue; }
       const phase = str(r["หมวด"]) || "อื่น ๆ";
-      const p = ph[phase] ||= { po: ++maxPO, when: "", mx: 0 };
+      const p = ph[phase] ||= { po: ++po, when: "", mx: 0 };
+      const when = str(r["ช่วงเวลา"]); if (when && !p.when) p.when = when;
       p.mx++;
       const st = str(r["สถานะ"]).toLowerCase();
-      out.push({ phase, when: str(r["ช่วงเวลา"]) || p.when, phaseOrder: p.po, order: p.mx, title, detail: str(r["รายละเอียด"]),
+      out.push({ phase, when: when || p.when, phaseOrder: p.po, order: p.mx, title, detail: str(r["รายละเอียด"]),
         done: st.startsWith("เสร็จ") || ["done", "true", "yes", "y", "1", "✓"].includes(st) });
     }
   } else if (kind === "guests") {
@@ -551,16 +546,29 @@ function buildImport(kind, rows) {
         rsvp: RSVP.includes(rsvp) ? rsvp : "รอตอบ", gift: num(r["ซอง"]) });
     }
   } else {
-    let mx = 0; costs.forEach(c => mx = Math.max(mx, n(c.order)));
+    let i = 0;
     for (const r of rows) {
       const item = str(r["รายการ"]); if (!item) { skipped++; continue; }
       out.push({ category: str(r["หมวด"]) || "อื่น ๆ", item, vendor: str(r["ผู้ให้บริการ"]),
         estimate: num(r["ประมาณการ"]), deposit: num(r["มัดจำแล้ว"]), actual: num(r["จ่ายจริง"]),
-        basPaid: num(r["บาสจ่าย"]), talPaid: num(r["ตาลจ่าย"]), order: ++mx });
+        basPaid: num(r["บาสจ่าย"]), talPaid: num(r["ตาลจ่าย"]), order: ++i });
     }
   }
-  const fresh = out.filter(d => !have.has(keyOf(d)));
-  return { out: fresh, skipped, dupes: out.length - fresh.length };
+  return { out, skipped };
+}
+/* เทียบไฟล์กับข้อมูลเดิม: ไฟล์เป็นหลัก → เพิ่ม / แก้ไข / ลบที่ไม่มีในไฟล์ */
+function planSync(kind, out) {
+  const pool = new Map();
+  arr(kind).forEach(r => { const k = rowKey(kind, r); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(r); });
+  const adds = [], upds = []; let same = 0;
+  for (const d of out) {
+    const q = pool.get(rowKey(kind, d)); const ex = q && q.shift();
+    if (!ex) adds.push(d);
+    else if (Object.keys(d).some(k => String(ex[k] ?? "") !== String(d[k] ?? ""))) upds.push({ id: ex.id, d });
+    else same++;
+  }
+  const dels = []; pool.forEach(q => dels.push(...q));
+  return { adds, upds, same, dels };
 }
 async function importFile(file, kind) {
   const info = IMPORT_INFO[kind];
@@ -575,23 +583,38 @@ async function importFile(file, kind) {
       .map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [String(k).trim(), v])));
   } catch (e) { toast("อ่านไฟล์ไม่สำเร็จ (ต้องเป็น .xlsx / .xls / .csv และต่ออินเทอร์เน็ตอยู่)"); return; }
   if (!rows.length || !(info.need in rows[0])) {
-    alert("ไม่พบหัวคอลัมน์ “" + info.need + "” ในแถวแรกของไฟล์\n\nหัวคอลัมน์ที่รองรับ (ชื่อเหมือนไฟล์ CSV ที่ดาวน์โหลด):\n" + info.heads);
+    alert("ไม่พบหัวคอลัมน์ “" + info.need + "” ในแถวแรกของไฟล์ (ไม่มีการเปลี่ยนแปลงข้อมูล)\n\nหัวคอลัมน์ที่รองรับ (ชื่อเหมือนไฟล์ CSV ที่ดาวน์โหลด):\n" + info.heads);
     return;
   }
-  const { out, skipped, dupes } = buildImport(kind, rows);
-  if (!out.length) { toast(dupes ? "รายการในไฟล์มีอยู่แล้วทั้งหมด (" + dupes + " รายการ) ไม่มีอะไรให้นำเข้า" : "ไม่พบรายการที่นำเข้าได้ในไฟล์"); return; }
-  if (!confirm("นำเข้า" + info.label + " " + out.length + " รายการ" + (skipped ? " (ข้ามแถวว่าง " + skipped + ")" : "") + (dupes ? "\nข้าม " + dupes + " รายการที่มีอยู่แล้ว (ชื่อ/ข้อมูลตรงกับของเดิม)" : "") +
-    "\nจะเพิ่มต่อท้ายข้อมูลเดิม ไม่ลบหรือเขียนทับของเดิม\n\nดำเนินการต่อ?")) return;
-  const items = out.map(d => ({ id: uid(), d }));
-  arr(kind).push(...items.map(({ id, d }) => ({ id, ...d })));
+  const { out, skipped } = buildImport(kind, rows);
+  if (!out.length) { toast("ไม่พบรายการในไฟล์ — ยกเลิก ไม่แตะข้อมูลเดิม"); return; }
+  const { adds, upds, same, dels } = planSync(kind, out);
+  const total = arr(kind).length;
+  const delNames = dels.map(r => str(mainOf(kind, r)) || "(ว่าง)");
+  let msg = "อัปโหลด" + info.label + " — ยึดข้อมูลในไฟล์เป็นหลัก (" + out.length + " รายการ" + (skipped ? ", ข้ามแถวว่าง " + skipped : "") + ")\n\n" +
+    "• เพิ่มใหม่ " + adds.length + "\n• แก้ไขให้ตรงไฟล์ " + upds.length + "\n• ไม่เปลี่ยน " + same + "\n• ลบออก " + dels.length + " (ไม่มีในไฟล์)";
+  if (dels.length) msg += "\n   " + delNames.slice(0, 8).join(", ") + (delNames.length > 8 ? " …" : "") +
+    "\n\n⚠ รายการที่ลบกู้คืนไม่ได้ (ระบบจะดาวน์โหลดไฟล์สำรองข้อมูลเดิมให้ก่อน)" +
+    (total > 10 && dels.length > total / 2 ? "\n⚠ จะลบมากกว่าครึ่งของข้อมูลเดิม ตรวจให้แน่ใจว่าเลือกไฟล์ถูกต้อง" : "");
+  if (!adds.length && !upds.length && !dels.length) { toast("ข้อมูลตรงกับไฟล์อยู่แล้ว ไม่มีอะไรเปลี่ยน"); return; }
+  if (!confirm(msg + "\n\nดำเนินการต่อ?")) return;
+  if (dels.length) exportCsv(kind, true);
+  const a = arr(kind);
+  upds.forEach(({ id, d }) => Object.assign(a.find(r => r.id === id), d));
+  const delIds = new Set(dels.map(r => r.id));
+  for (let i = a.length - 1; i >= 0; i--) if (delIds.has(a[i].id)) a.splice(i, 1);
+  const created = adds.map(d => ({ id: uid(), d }));
+  a.push(...created.map(({ id, d }) => ({ id, ...d })));
   renderAll();
+  const ops = [...created.map(({ id, d }) => ["set", id, d]), ...upds.map(({ id, d }) => ["merge", id, d]), ...dels.map(r => ["del", r.id])];
   try {
-    for (let i = 0; i < items.length; i += 400) {
+    for (let i = 0; i < ops.length; i += 400) {
       const b = writeBatch(db);
-      items.slice(i, i + 400).forEach(({ id, d }) => b.set(one(kind, id), d));
+      ops.slice(i, i + 400).forEach(([op, id, d]) =>
+        op === "del" ? b.delete(one(kind, id)) : op === "merge" ? b.set(one(kind, id), d, { merge: true }) : b.set(one(kind, id), d));
       await b.commit();
     }
-    toast("นำเข้า" + info.label + " " + items.length + " รายการแล้ว");
+    toast("อัปโหลดเสร็จ: เพิ่ม " + adds.length + " · แก้ไข " + upds.length + " · ลบ " + dels.length);
   } catch (e) { toast("บันทึกไม่สำเร็จ: " + (e.code || e.message)); }
 }
 /* ---------- ลบรายการซ้ำอัตโนมัติ ---------- */
@@ -636,7 +659,7 @@ $("importFile")?.addEventListener("change", (e) => {
 
 /* ---------- CSV ---------- */
 const q = (v) => { v = String(v ?? ""); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-function exportCsv(kind) {
+function exportCsv(kind, backup) {
   let rows, name;
   if (kind === "tasks") {
     name = "checklist.csv";
@@ -656,6 +679,6 @@ function exportCsv(kind) {
   const csv = "﻿" + rows.map(r => r.map(q).join(",")).join("\r\n");
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   const a = document.createElement("a");
-  a.href = url; a.download = name; a.click();
+  a.href = url; a.download = backup ? name.replace(".csv", "-backup-" + new Date().toISOString().slice(0, 10) + ".csv") : name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
