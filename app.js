@@ -519,6 +519,11 @@ const IMPORT_INFO = {
 };
 function buildImport(kind, rows) {
   const out = []; let skipped = 0;
+  const K = (v) => str(v).toLowerCase().replace(/\s+/g, " ");
+  const keyOf = (d) => kind === "tasks" ? K(d.phase) + "|" + K(d.title)
+    : kind === "guests" ? K(d.name) + "|" + K(d.side) + "|" + K(d.group)
+    : K(d.category) + "|" + K(d.item) + "|" + K(d.vendor);
+  const have = new Set(arr(kind).map(keyOf));
   if (kind === "tasks") {
     const ph = {}; let maxPO = 0;
     tasks.forEach(t => { maxPO = Math.max(maxPO, n(t.phaseOrder));
@@ -551,7 +556,8 @@ function buildImport(kind, rows) {
         basPaid: num(r["บาสจ่าย"]), talPaid: num(r["ตาลจ่าย"]), order: ++mx });
     }
   }
-  return { out, skipped };
+  const fresh = out.filter(d => !have.has(keyOf(d)));
+  return { out: fresh, skipped, dupes: out.length - fresh.length };
 }
 async function importFile(file, kind) {
   const info = IMPORT_INFO[kind];
@@ -569,9 +575,9 @@ async function importFile(file, kind) {
     alert("ไม่พบหัวคอลัมน์ “" + info.need + "” ในแถวแรกของไฟล์\n\nหัวคอลัมน์ที่รองรับ (ชื่อเหมือนไฟล์ CSV ที่ดาวน์โหลด):\n" + info.heads);
     return;
   }
-  const { out, skipped } = buildImport(kind, rows);
-  if (!out.length) { toast("ไม่พบรายการที่นำเข้าได้ในไฟล์"); return; }
-  if (!confirm("นำเข้า" + info.label + " " + out.length + " รายการ" + (skipped ? " (ข้ามแถวว่าง " + skipped + ")" : "") +
+  const { out, skipped, dupes } = buildImport(kind, rows);
+  if (!out.length) { toast(dupes ? "รายการในไฟล์มีอยู่แล้วทั้งหมด (" + dupes + " รายการ) ไม่มีอะไรให้นำเข้า" : "ไม่พบรายการที่นำเข้าได้ในไฟล์"); return; }
+  if (!confirm("นำเข้า" + info.label + " " + out.length + " รายการ" + (skipped ? " (ข้ามแถวว่าง " + skipped + ")" : "") + (dupes ? "\nข้าม " + dupes + " รายการที่มีอยู่แล้ว (ชื่อ/ข้อมูลตรงกับของเดิม)" : "") +
     "\nจะเพิ่มต่อท้ายข้อมูลเดิม ไม่ลบหรือเขียนทับของเดิม\n\nดำเนินการต่อ?")) return;
   const items = out.map(d => ({ id: uid(), d }));
   arr(kind).push(...items.map(({ id, d }) => ({ id, ...d })));
