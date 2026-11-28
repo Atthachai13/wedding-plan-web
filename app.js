@@ -405,6 +405,7 @@ document.addEventListener("click", (e) => {
     if (g) put("guests", g.id, { rsvp: RSVP[(RSVP.indexOf(g.rsvp || "รอตอบ") + 1) % 3] }); return; }
   if (t.dataset.grp) { guestGroup = t.dataset.grp; renderGuests(); return; }
   if (t.dataset.export) { exportCsv(t.dataset.export); return; }
+  if (t.dataset.dedupe) { dedupe(t.dataset.dedupe); return; }
   if (t.dataset.import) { const fi = $("importFile"); fi.dataset.kind = t.dataset.import; fi.value = ""; fi.click(); return; }
   if (t.classList.contains("tab")) { selectTab(t.id); return; }
   if (t.parentElement?.id === "taskFilter") {
@@ -517,12 +518,14 @@ const IMPORT_INFO = {
   guests: { label: "รายชื่อแขก", need: "ชื่อ",   heads: "ชื่อ, ฝ่าย, กลุ่ม, ที่นั่ง, โต๊ะ, ตอบรับ, ซอง" },
   costs:  { label: "ค่าใช้จ่าย", need: "รายการ", heads: "หมวด, รายการ, ผู้ให้บริการ, ประมาณการ, มัดจำแล้ว, จ่ายจริง, บาสจ่าย, ตาลจ่าย" }
 };
+const KN = (v) => str(v).toLowerCase().replace(/\s+/g, " ");
+const rowKey = (kind, d) => kind === "tasks" ? KN(d.phase) + "|" + KN(d.title)
+  : kind === "guests" ? KN(d.name) + "|" + KN(d.side) + "|" + KN(d.group)
+  : KN(d.category) + "|" + KN(d.item) + "|" + KN(d.vendor);
+const mainOf = (kind, d) => kind === "tasks" ? d.title : kind === "guests" ? d.name : d.item;
 function buildImport(kind, rows) {
   const out = []; let skipped = 0;
-  const K = (v) => str(v).toLowerCase().replace(/\s+/g, " ");
-  const keyOf = (d) => kind === "tasks" ? K(d.phase) + "|" + K(d.title)
-    : kind === "guests" ? K(d.name) + "|" + K(d.side) + "|" + K(d.group)
-    : K(d.category) + "|" + K(d.item) + "|" + K(d.vendor);
+  const keyOf = (d) => rowKey(kind, d);
   const have = new Set(arr(kind).map(keyOf));
   if (kind === "tasks") {
     const ph = {}; let maxPO = 0;
@@ -591,6 +594,42 @@ async function importFile(file, kind) {
     toast("นำเข้า" + info.label + " " + items.length + " รายการแล้ว");
   } catch (e) { toast("บันทึกไม่สำเร็จ: " + (e.code || e.message)); }
 }
+/* ---------- ลบรายการซ้ำอัตโนมัติ ---------- */
+async function dedupe(kind) {
+  const info = IMPORT_INFO[kind];
+  const groups = new Map();
+  arr(kind).forEach(r => {
+    if (!str(mainOf(kind, r))) return;
+    const k = rowKey(kind, r);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  });
+  const score = (r) => Object.entries(r).reduce((s, [k, v]) =>
+    s + (["id", "order", "phaseOrder"].includes(k) || v === "" || v === 0 || v === false || v == null ? 0 : 1), 0);
+  const del = []; const names = [];
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const keep = g.reduce((b, r) => score(r) > score(b) ? r : b);
+    g.forEach(r => { if (r !== keep) del.push(r); });
+    names.push(str(mainOf(kind, keep)) + " (" + g.length + ")");
+  }
+  if (!del.length) { toast("ไม่พบ" + info.label + "ที่ซ้ำกัน"); return; }
+  if (!confirm("พบ" + info.label + "ซ้ำ " + del.length + " รายการ (จาก " + names.length + " ชุด)\n" +
+    names.slice(0, 8).join(", ") + (names.length > 8 ? " …" : "") +
+    "\n\nจะลบส่วนที่ซ้ำออก เก็บไว้ชุดละ 1 รายการ (แถวที่กรอกข้อมูลครบที่สุด) — ลบแล้วกู้คืนไม่ได้\n\nดำเนินการต่อ?")) return;
+  const ids = new Set(del.map(r => r.id)); const a = arr(kind);
+  for (let i = a.length - 1; i >= 0; i--) if (ids.has(a[i].id)) a.splice(i, 1);
+  renderAll();
+  try {
+    for (let i = 0; i < del.length; i += 400) {
+      const b = writeBatch(db);
+      del.slice(i, i + 400).forEach(r => b.delete(one(kind, r.id)));
+      await b.commit();
+    }
+    toast("ลบ" + info.label + "ที่ซ้ำ " + del.length + " รายการแล้ว");
+  } catch (e) { toast("ลบไม่สำเร็จ: " + (e.code || e.message)); }
+}
+
 $("importFile")?.addEventListener("change", (e) => {
   const f = e.target.files[0]; if (f) importFile(f, e.target.dataset.kind);
 });
