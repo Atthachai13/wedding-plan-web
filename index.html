@@ -294,6 +294,7 @@ dialog::backdrop{background:rgba(10,18,15,.5)}
         <button data-f="done" aria-pressed="false">เสร็จแล้ว</button>
       </div>
       <div class="spacer"></div>
+      <button class="btn" data-dedupe="tasks" title="ลบรายการที่ซ้ำกัน เก็บไว้ชุดละ 1 รายการ">ลบรายการซ้ำ</button>
       <button class="btn" data-import="tasks" title="อัปโหลดไฟล์ .xlsx / .csv ที่มีหัวคอลัมน์เหมือนไฟล์ที่ดาวน์โหลด">นำเข้า Excel</button>
       <button class="btn" data-export="tasks">ดาวน์โหลด CSV</button>
     </div>
@@ -304,6 +305,7 @@ dialog::backdrop{background:rgba(10,18,15,.5)}
     <div class="toolbar">
       <input class="search" id="guestSearch" type="search" placeholder="ค้นหาชื่อ…" aria-label="ค้นหาชื่อแขก">
       <button class="btn primary" id="addGuest">+ เพิ่มแขก</button>
+      <button class="btn" data-dedupe="guests" title="ลบรายการที่ซ้ำกัน เก็บไว้ชุดละ 1 รายการ">ลบรายการซ้ำ</button>
       <button class="btn" data-import="guests" title="อัปโหลดไฟล์ .xlsx / .csv ที่มีหัวคอลัมน์เหมือนไฟล์ที่ดาวน์โหลด">นำเข้า Excel</button>
       <button class="btn" data-export="guests">CSV</button>
     </div>
@@ -336,6 +338,7 @@ dialog::backdrop{background:rgba(10,18,15,.5)}
     <div class="toolbar">
       <button class="btn primary" id="addCost">+ เพิ่มรายการ</button>
       <div class="spacer"></div>
+      <button class="btn" data-dedupe="costs" title="ลบรายการที่ซ้ำกัน เก็บไว้ชุดละ 1 รายการ">ลบรายการซ้ำ</button>
       <button class="btn" data-import="costs" title="อัปโหลดไฟล์ .xlsx / .csv ที่มีหัวคอลัมน์เหมือนไฟล์ที่ดาวน์โหลด">นำเข้า Excel</button>
       <button class="btn" data-export="costs">ดาวน์โหลด CSV</button>
     </div>
@@ -380,6 +383,6 @@ dialog::backdrop{background:rgba(10,18,15,.5)}
 
 <input type="file" id="importFile" accept=".xlsx,.xls,.csv" hidden>
 <div id="toast" role="status"></div>
-<script type="module" src="./app.js?v=9"></script>
+<script type="module" src="./app.js?v=10"></script>
 </body>
 </html>
